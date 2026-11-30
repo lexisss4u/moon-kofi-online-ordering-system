@@ -1,0 +1,62 @@
+# Environment variables
+.env*
+!.env.example
+!.env.staging.example
+
+# Local Postman workspace metadata
+/.postman/
+
+# Dependencies
+node_modules/
+
+# Logs and temporary files
+*.log
+npm-debug.log*
+*.log.*
+*.tmp
+*.temp
+*.swp
+
+# Build and cache output
+dist/
+build/
+coverage/
+.vite/
+.cache/
+out/
+
+# Database backups and dumps (keep migration .sql files)
+backups/
+database-dumps/
+db-backups/
+*.sql.gz
+*_dump.sql
+*-dump.sql
+*.dump
+*.dump.sql
+*.bak
+*.backup
+*.sqlite
+*.sqlite3
+*.db
+
+# Private keys and certificate files
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+*.jks
+*.keystore
+id_rsa
+id_ed25519
+
+# Temporary uploads
+uploads/tmp/
+uploads/temp/
+backend/uploads/
+
+# Operating system
+.DS_Store
+Thumbs.db

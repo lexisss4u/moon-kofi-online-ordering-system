@@ -1,0 +1,30 @@
+const { findSession } = require("../models/adminAuthModel");
+
+const COOKIE_NAME = "moon_kofi_admin_session";
+
+function getSessionToken(req) {
+    const cookies = String(req.headers.cookie || "").split(";");
+    const entry = cookies.map(value => value.trim()).find(value => value.startsWith(`${COOKIE_NAME}=`));
+    return entry ? entry.slice(COOKIE_NAME.length + 1) : null;
+}
+
+function requireAdmin(req, res, next) {
+    const token = getSessionToken(req);
+    const session = findSession(token);
+    if (!session) {
+        return res.status(401).json({ success: false, message: "Your admin session is missing or expired. Please sign in again." });
+    }
+    if (!new Set(["GET", "HEAD", "OPTIONS"]).has(req.method)) {
+        const origin = req.get("Origin");
+        const allowedOrigin = new URL(process.env.FRONTEND_ORIGIN || "http://localhost:5173").origin;
+        if (!origin || origin !== allowedOrigin) {
+            return res.status(403).json({ success: false, code: "ORIGIN_NOT_ALLOWED", message: "This request origin is not allowed." });
+        }
+    }
+    req.admin = { username: session.username, role: "owner" };
+    req.adminSessionToken = token;
+    req.adminSessionExpiresAt = session.expiresAt;
+    next();
+}
+
+module.exports = { requireAdmin, getSessionToken, COOKIE_NAME };
