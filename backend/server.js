@@ -5,14 +5,13 @@ require("./config/loadEnv")();
 const { securityHeaders, createRateLimiter, apiErrorHandler } = require("./middleware/requestSecurity");
 const authModel = require("./models/adminAuthModel");
 const { createDatabaseConfig } = require("./config/databaseConfig");
+const { getFrontendOrigin } = require("./config/frontendOrigin");
 
 const app = express();
 const pool = require("./config/db");
 
 // Middleware
-let frontendOrigin;
-try { frontendOrigin = new URL(process.env.FRONTEND_ORIGIN || "http://localhost:5173").origin; }
-catch { throw new Error("FRONTEND_ORIGIN must be a valid absolute origin URL."); }
+const frontendOrigin = getFrontendOrigin();
 app.use(securityHeaders);
 app.use(cors({
     origin(origin, callback) {
@@ -47,6 +46,7 @@ const adminOrderRoutes = require("./routes/adminOrderRoutes");
 const adminMenuRoutes = require("./routes/adminMenuRoutes");
 const adminScheduleRoutes = require("./routes/adminScheduleRoutes");
 const adminCouponRoutes = require("./routes/adminCouponRoutes");
+const internalCronRoutes = require("./routes/internalCronRoutes");
 
 app.use("/api/menu", menuRoutes);
 app.use("/api/schedules", scheduleRoutes);
@@ -58,6 +58,7 @@ app.use("/api/admin/orders", adminOrderRoutes);
 app.use("/api/admin/menu", adminMenuRoutes);
 app.use("/api/admin/schedules", adminScheduleRoutes);
 app.use("/api/admin/coupons", adminCouponRoutes);
+app.use("/api/internal", internalCronRoutes);
 
 // Basic server health check
 app.get("/api/health", (req, res) => {

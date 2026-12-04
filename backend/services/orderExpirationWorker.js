@@ -33,16 +33,17 @@ function createOrderExpirationWorker() {
                     throw error;
                 } finally { connection.release(); }
             }
-        })().catch(error => {
-            console.error("Order expiration sweep failed:", error.code || "database error");
-        }).finally(() => { inFlight = null; });
+        })().finally(() => { inFlight = null; });
         return inFlight;
     }
 
     function start() {
         if (timer || stopping) return;
-        void sweep();
-        timer = setInterval(() => { void sweep(); }, intervalMs);
+        const runAndLogErrors = () => sweep().catch(error => {
+            console.error("Order expiration sweep failed:", error.code || "database error");
+        });
+        void runAndLogErrors();
+        timer = setInterval(runAndLogErrors, intervalMs);
         timer.unref?.();
     }
 

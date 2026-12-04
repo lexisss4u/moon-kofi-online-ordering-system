@@ -1,4 +1,5 @@
 const { findSession } = require("../models/adminAuthModel");
+const { getFrontendOrigin } = require("../config/frontendOrigin");
 
 const COOKIE_NAME = "moon_kofi_admin_session";
 
@@ -16,7 +17,7 @@ function requireAdmin(req, res, next) {
     }
     if (!new Set(["GET", "HEAD", "OPTIONS"]).has(req.method)) {
         const origin = req.get("Origin");
-        const allowedOrigin = new URL(process.env.FRONTEND_ORIGIN || "http://localhost:5173").origin;
+        const allowedOrigin = getFrontendOrigin();
         if (!origin || origin !== allowedOrigin) {
             return res.status(403).json({ success: false, code: "ORIGIN_NOT_ALLOWED", message: "This request origin is not allowed." });
         }

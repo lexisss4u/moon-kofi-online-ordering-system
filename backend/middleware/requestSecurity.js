@@ -1,4 +1,5 @@
 const crypto = require("node:crypto");
+const { getFrontendOrigin } = require("../config/frontendOrigin");
 
 function securityHeaders(req, res, next) {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -13,7 +14,7 @@ function securityHeaders(req, res, next) {
 
 function trustedOrigin(req, res, next) {
     const origin = req.get("Origin");
-    const allowedOrigin = new URL(process.env.FRONTEND_ORIGIN || "http://localhost:5173").origin;
+    const allowedOrigin = getFrontendOrigin();
     if (!origin || origin !== allowedOrigin) {
         return res.status(403).json({ success: false, code: "ORIGIN_NOT_ALLOWED", message: "This request origin is not allowed." });
     }
