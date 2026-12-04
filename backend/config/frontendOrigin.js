@@ -1,4 +1,4 @@
-const DEFAULT_VERCEL_FRONTEND_ORIGIN = "https://moon-kofi-online-ordering-system-qq.vercel.app";
+const DEFAULT_VERCEL_FRONTEND_ORIGIN = "https://moon-kofi.vercel.app";
 
 function getFrontendOrigin() {
     const configuredOrigin = process.env.FRONTEND_ORIGIN;
