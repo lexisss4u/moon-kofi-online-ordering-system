@@ -80,7 +80,7 @@ async function readProductExtras(connection, ids) {
 }
 
 async function listProducts(filters = {}) {
-    const search = typeof filters.search === "string" ? filters.search.trim() : "";
+    const search = typeof filters.search === "string" ? filters.search.trim().toLowerCase() : "";
     if (search.length > 100) throw menuError("Search text must be 100 characters or fewer.");
     const categoryId = filters.categoryId ? Number(filters.categoryId) : null;
     if (categoryId !== null && (!Number.isSafeInteger(categoryId) || categoryId < 1)) throw menuError("Select a valid category.");
@@ -96,7 +96,7 @@ async function listProducts(filters = {}) {
     const orderBy = { name: "m.item_name ASC", newest: "m.item_id DESC", oldest: "m.item_id ASC", category: "c.sort_order ASC,m.item_name ASC" }[sort];
     if (!orderBy) throw menuError("Select a valid product sort order.");
     const clauses = ["1=1"], params = [];
-    if (search) { clauses.push("(m.item_name LIKE ? OR m.description LIKE ?)"); params.push(`%${search}%`, `%${search}%`); }
+    if (search) { clauses.push("LOWER(m.item_name) LIKE ?"); params.push(`%${search}%`); }
     if (categoryId) { clauses.push("m.category_id=?"); params.push(categoryId); }
     if (availability === "available") clauses.push("m.is_available=1 AND m.is_sold_out=0");
     else if (availability === "sold_out") clauses.push("m.is_available=1 AND m.is_sold_out=1");

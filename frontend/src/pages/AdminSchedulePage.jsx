@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { getCurrentAdmin, logoutAdmin } from "../services/adminAuthService";
 import { createScheduleException, deleteScheduleException, fetchSchedulePreview, fetchScheduleSettings, saveWeeklySchedule, updateScheduleException } from "../services/adminScheduleService";
+import Icon from "../components/Icon";
+import { AdminSidebarBackdrop, AdminSidebarToggle } from "../components/AdminSidebar";
+import { useAdminSidebar } from "../components/adminSidebarState";
 
 const dayNames = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const todayManila = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Manila", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const timeLabel = value => value ? new Date(`1970-01-01T${value}Z`).toLocaleTimeString("en-PH", { timeZone: "UTC", hour: "numeric", minute: "2-digit" }) : "Inherits weekly hours";
 
 function AdminSchedulePage({ onLogout, onUnauthenticated }) {
+    const { isMobile, isOpen, shellClassName } = useAdminSidebar();
     const [admin, setAdmin] = useState(null);
     const [weekly, setWeekly] = useState([]);
     const [exceptions, setExceptions] = useState([]);
@@ -110,20 +114,22 @@ function AdminSchedulePage({ onLogout, onUnauthenticated }) {
         catch (requestError) { if (requestError.status === 401) onUnauthenticated(); else setError(errorText(requestError)); }
     }
 
-    return <main className="admin-dashboard-shell">
-        <aside className="dashboard-sidebar">
-            <a className="dashboard-logo" href="/">moon kofi<span>.</span></a><p className="dashboard-nav-label">WORKSPACE</p>
+    return <main className={shellClassName}>
+        <AdminSidebarToggle />
+        <aside id="admin-sidebar" className="dashboard-sidebar" role={isMobile && isOpen ? "dialog" : undefined} aria-modal={isMobile && isOpen ? "true" : undefined}>
+            <div className="dashboard-logo"><img src="/Logo.png" alt="Moon Kofi" /></div><p className="dashboard-nav-label">WORKSPACE</p>
             <nav className="dashboard-nav" aria-label="Admin navigation">
-                <a className="dashboard-nav-item" href="/admin"><span>▦</span>Dashboard</a>
-                <a className="dashboard-nav-item" href="/admin/orders"><span>☷</span>Orders</a>
-                <a className="dashboard-nav-item" href="/admin/menu"><span>☕</span>Menu Management</a>
-                <a className="dashboard-nav-item active" href="/admin/schedules" aria-current="page"><span>◷</span>Schedule Management</a>
-                <a className="dashboard-nav-item" href="/admin/coupons"><span>◇</span>Coupons</a>
+                <a className="dashboard-nav-item" href="/admin"><Icon name="dashboard" />Dashboard</a>
+                <a className="dashboard-nav-item" href="/admin/orders"><Icon name="orders" />Orders</a>
+                <a className="dashboard-nav-item" href="/admin/menu"><Icon name="box" />Menu Management</a>
+                <a className="dashboard-nav-item active" href="/admin/schedules" aria-current="page"><Icon name="schedule" />Schedule Management</a>
+                <a className="dashboard-nav-item" href="/admin/coupons"><Icon name="coupon" />Coupons</a>
             </nav>
-            <div className="dashboard-sidebar-bottom"><div className="dashboard-user"><span className="dashboard-avatar">{admin?.username?.slice(0,1).toUpperCase() || "M"}</span><span><strong>{admin?.username || "Owner"}</strong><small>Store owner</small></span></div><button className="dashboard-logout" onClick={signOut}>↪ Sign out</button></div>
+            <div className="dashboard-sidebar-bottom"><div className="dashboard-user"><span className="dashboard-avatar">{admin?.username?.slice(0,1).toUpperCase() || "M"}</span><span><strong>{admin?.username || "Owner"}</strong><small>Store owner</small></span></div><button className="dashboard-logout" onClick={signOut}><Icon name="logout" /> Sign out</button></div>
         </aside>
+        <AdminSidebarBackdrop />
         <section className="dashboard-main schedule-admin-main">
-            <header className="dashboard-header"><div><p className="dashboard-eyebrow">MOON KOFI · OWNER PORTAL</p><h1>Schedule Management</h1><p className="dashboard-welcome">Set weekly hours, special dates, and pickup capacity.</p></div><button className="dashboard-refresh" onClick={loadSettings} disabled={loading}>↻ Refresh</button></header>
+            <header className="dashboard-header"><div><p className="dashboard-eyebrow">MOON KOFI · OWNER PORTAL</p><h1>Schedule Management</h1><p className="dashboard-welcome">Set weekly hours, special dates, and pickup capacity.</p></div><button className="dashboard-refresh" onClick={loadSettings} disabled={loading}><Icon name="refresh" /> Refresh</button></header>
             {error && <div className="dashboard-error" role="alert"><span>{error}</span><button onClick={() => setError("")}>Dismiss</button></div>}
             {notice && <div className="schedule-notice" role="status">{notice}<button onClick={() => setNotice("")}>Dismiss</button></div>}
 
@@ -143,13 +149,13 @@ function AdminSchedulePage({ onLogout, onUnauthenticated }) {
             </form>
 
             <section className="schedule-settings-card">
-                <div className="schedule-section-heading"><div><p className="dashboard-eyebrow">SPECIAL DATES</p><h2>Date overrides</h2></div><button className="orders-apply" onClick={createExceptionForm}>＋ Add date override</button></div>
+                <div className="schedule-section-heading"><div><p className="dashboard-eyebrow">SPECIAL DATES</p><h2>Date overrides</h2></div><button className="orders-apply" onClick={createExceptionForm}><Icon name="plus" /> Add date override</button></div>
                 <p className="schedule-help">Blank time, duration, or capacity fields inherit that day’s weekly setting. A closed date overrides the weekly hours.</p>
                 <div className="schedule-exceptions-list">
                     {exceptions.length ? exceptions.map(row => <article className="schedule-exception-row" key={row.id}>
                         <div><strong>{new Intl.DateTimeFormat("en-PH", { timeZone: "UTC", weekday: "long", month: "short", day: "numeric", year: "numeric" }).format(new Date(`${row.date}T12:00:00Z`))}</strong>
                             <small>{row.isOpen === false ? "Closed" : row.openingTime || row.closingTime ? `${row.openingTime ? timeLabel(row.openingTime) : "Weekly opening"} – ${row.closingTime ? timeLabel(row.closingTime) : "Weekly closing"}` : "Uses weekly hours"}{row.slotDuration ? ` · ${row.slotDuration} min` : " · weekly duration"}{row.maxOrdersPerSlot ? ` · ${row.maxOrdersPerSlot} orders` : " · weekly capacity"}</small>{row.reason && <small>{row.reason}</small>}
-                        </div><div><button onClick={() => editException(row)}>Edit</button><button className="schedule-danger" onClick={() => removeException(row)}>Remove</button></div>
+                        </div><div><button onClick={() => editException(row)}><Icon name="edit" /> Edit</button><button className="schedule-danger" onClick={() => removeException(row)}><Icon name="trash" /> Remove</button></div>
                     </article>) : <p className="schedule-empty">No upcoming date overrides.</p>}
                 </div>
             </section>
@@ -164,7 +170,7 @@ function AdminSchedulePage({ onLogout, onUnauthenticated }) {
         </section>
 
         {exceptionForm && <div className="schedule-editor-backdrop"><section className="schedule-editor" role="dialog" aria-modal="true" aria-labelledby="exception-title">
-            <header><div><p className="dashboard-eyebrow">SPECIAL DATE</p><h2 id="exception-title">{exceptionForm.id ? "Edit override" : "Add override"}</h2></div><button onClick={() => setExceptionForm(null)} aria-label="Close">×</button></header>
+            <header><div><p className="dashboard-eyebrow">SPECIAL DATE</p><h2 id="exception-title">{exceptionForm.id ? "Edit override" : "Add override"}</h2></div><button onClick={() => setExceptionForm(null)} aria-label="Close"><Icon name="close" /></button></header>
             <form onSubmit={submitException}>
                 <label>Date<input type="date" required min={todayManila()} value={exceptionForm.date} disabled={Boolean(exceptionForm.id)} onChange={event => setExceptionForm({ ...exceptionForm, date: event.target.value })} /></label>
                 <label>Store hours<select value={exceptionForm.mode} onChange={event => setExceptionForm({ ...exceptionForm, mode: event.target.value })}><option value="closed">Closed</option><option value="open">Open</option><option value="inherit">Follow weekly open/closed setting</option></select></label>

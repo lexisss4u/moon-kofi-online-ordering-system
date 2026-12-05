@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { loginAdmin } from "../services/adminAuthService";
+import Icon from "../components/Icon";
 
 function AdminLoginPage({ onLogin }) {
     const [username, setUsername] = useState("");
@@ -30,7 +31,7 @@ function AdminLoginPage({ onLogin }) {
     return (
         <main className="admin-auth-shell">
             <div className="admin-login-card">
-                <a className="admin-brand" href="/">moon kofi<span>.</span></a>
+                <a className="admin-brand" href="/" aria-label="Moon Kofi home"><img src="/Logo.png" alt="Moon Kofi" /></a>
                 <p className="admin-eyebrow">OWNER PORTAL</p>
                 <h1>Welcome back</h1>
                 <p className="admin-subtitle">Sign in to manage your Moon Kofi store.</p>
@@ -47,7 +48,7 @@ function AdminLoginPage({ onLogin }) {
                     {error && <p className="admin-form-error" role="alert">{error}</p>}
                     <button className="admin-submit" type="submit" disabled={submitting}>{submitting ? "Signing in…" : "Sign in"}</button>
                 </form>
-                <a className="admin-back-link" href="/">← Back to the customer menu</a>
+                <a className="admin-back-link" href="/"><Icon name="arrowLeft" /> Back to the customer menu</a>
             </div>
         </main>
     );

@@ -4,6 +4,13 @@ import { fetchMenu } from "../services/menuService";
 import { fetchAvailableSchedules } from "../services/scheduleService";
 import { createOrder } from "../services/orderService";
 import { validateCoupon } from "../services/couponService";
+import Icon from "../components/Icon";
+
+const cupVolumes = { Crescent: "8oz", "Half Moon": "12oz", "Full Moon": "16oz" };
+
+function displaySizeName(name) {
+    return cupVolumes[name] ? `${name} (${cupVolumes[name]})` : name;
+}
 
 function getManilaDateString(date = new Date()) {
     return new Intl.DateTimeFormat("en-CA", {
@@ -91,7 +98,17 @@ function MenuPage() {
 
     const [cart, setCart] = useState([]);
     const [cartHydrated, setCartHydrated] = useState(false);
+    const [cartOpen, setCartOpen] = useState(false);
+    const [cartClosing, setCartClosing] = useState(false);
+    const [addedItem, setAddedItem] = useState(null);
+    const [toastPaused, setToastPaused] = useState(false);
+    const cartDrawerRef = useRef(null);
+    const cartTriggerRef = useRef(null);
+    const toastRef = useRef(null);
+    const cartCloseTimerRef = useRef(null);
+    const skipCartFocusReturnRef = useRef(false);
     const [activeCategory, setActiveCategory] = useState("All");
+    const [productSearch, setProductSearch] = useState("");
 
     // Checkout and pickup schedule states
     const [showCheckout, setShowCheckout] = useState(false);
@@ -124,8 +141,13 @@ function MenuPage() {
     const [orderError, setOrderError] = useState("");
     const [submissionUncertain, setSubmissionUncertain] = useState(readUncertainOrderFlag);
     const [retryVerified, setRetryVerified] = useState(false);
+
     const [orderConfirmation, setOrderConfirmation] = useState(null);
     const [orderNumberCopied, setOrderNumberCopied] = useState(false);
+
+    useEffect(() => {
+        if (showCheckout || orderConfirmation) window.scrollTo(0, 0);
+    }, [showCheckout, orderConfirmation]);
 
     // Load current catalog data and reconcile locally saved, nonsensitive cart choices.
     useEffect(() => {
@@ -183,17 +205,69 @@ function MenuPage() {
         return () => { document.body.style.overflow = previousOverflow; document.removeEventListener("keydown", handleKeyDown); };
     }, [selectedProduct]);
 
+    useEffect(() => {
+        if (!addedItem || toastPaused) return undefined;
+        const timeout = window.setTimeout(() => setAddedItem(null), 3500);
+        return () => window.clearTimeout(timeout);
+    }, [addedItem, toastPaused]);
+
+    useEffect(() => {
+        if (!addedItem) return undefined;
+        const dismissOutside = event => {
+            if (!toastRef.current?.contains(event.target)) setAddedItem(null);
+        };
+        const dismissOnEscape = event => {
+            if (event.key === "Escape") setAddedItem(null);
+        };
+        document.addEventListener("pointerdown", dismissOutside);
+        document.addEventListener("keydown", dismissOnEscape);
+        return () => {
+            document.removeEventListener("pointerdown", dismissOutside);
+            document.removeEventListener("keydown", dismissOnEscape);
+        };
+    }, [addedItem]);
+
+    useEffect(() => () => window.clearTimeout(cartCloseTimerRef.current), []);
+
+    useEffect(() => {
+        if (!cartOpen) return undefined;
+        const drawer = cartDrawerRef.current;
+        const cartTrigger = cartTriggerRef.current;
+        const previousOverflow = document.body.style.overflow;
+        document.body.style.overflow = "hidden";
+        const handleKeyDown = event => {
+            if (event.key === "Escape") {
+                closeCartDrawer();
+                return;
+            }
+            if (event.key !== "Tab" || !drawer) return;
+            const controls = [...drawer.querySelectorAll("button:not(:disabled),a[href],input:not(:disabled),select:not(:disabled),textarea:not(:disabled)")];
+            if (!controls.length) return;
+            const first = controls[0], last = controls[controls.length - 1];
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+        };
+        document.addEventListener("keydown", handleKeyDown);
+        drawer?.querySelector("button")?.focus();
+        return () => {
+            document.body.style.overflow = previousOverflow;
+            document.removeEventListener("keydown", handleKeyDown);
+            if (skipCartFocusReturnRef.current) skipCartFocusReturnRef.current = false;
+            else window.requestAnimationFrame(() => cartTrigger?.focus?.());
+        };
+    }, [cartOpen]);
+
     // Menu categories
     const categories = useMemo(
         () => ["All", ...new Set(menu.map(item => item.categoryName))],
         [menu]
     );
 
-    const filteredMenu = menu.filter(
-        item =>
-            activeCategory === "All" ||
-            item.categoryName === activeCategory
-    );
+    const filteredMenu = menu.filter(item => {
+        const matchesCategory = activeCategory === "All" || item.categoryName === activeCategory;
+        const matchesSearch = String(item.itemName || "").toLocaleLowerCase().includes(productSearch.trim().toLocaleLowerCase());
+        return matchesCategory && matchesSearch;
+    });
 
     // Product size/temperature rules come from the database-backed public menu.
     const availableSizes = useMemo(() => {
@@ -232,14 +306,14 @@ function MenuPage() {
         : cartTotal;
 
     // Open product customization
-    function openCustomization(product, cartItem = null) {
+    function openCustomization(product, cartItem = null, triggerElement = document.activeElement) {
         if (product.isSoldOut || product.isAvailable === false) return;
-        customizationTriggerRef.current = document.activeElement;
+        customizationTriggerRef.current = triggerElement;
         const firstTemperature = cartItem?.temperature || product.allowedTemperatures[0] || "";
         setSelectedProduct(product);
         setTemperature(firstTemperature);
         setSize(cartItem?.size || "");
-        setSugar(cartItem?.sugar || sugarOptions[0]?.optionName || "");
+        setSugar(cartItem?.sugar || sugarOptions.find(option => option.optionName === "100%")?.optionName || sugarOptions[0]?.optionName || "");
         setSelectedAddons(cartItem?.addons.map(addon => Number(addon.addonId)) || []);
         setQuantity(cartItem?.quantity || 1);
         setNotes(cartItem?.notes || "");
@@ -305,6 +379,9 @@ function MenuPage() {
             unavailableReason: ""
         };
 
+        setAddedItem({ ...newItem, imageUrl: selectedProduct.imageUrl || "" });
+        setToastPaused(false);
+
         setCart(previous => editingCartItemId
             ? previous.map(item => item.cartItemId === editingCartItemId ? { ...newItem, cartItemId: editingCartItemId } : item)
             : [...previous, newItem]);
@@ -339,10 +416,31 @@ function MenuPage() {
         setCouponError("");
     }
 
-    function editCartItem(item) {
+    function editCartItem(item, triggerElement = document.activeElement) {
         const product = menu.find(entry => Number(entry.itemId) === Number(item.itemId));
         if (!product || product.isSoldOut) return;
-        openCustomization(product, item);
+        openCustomization(product, item, triggerElement);
+    }
+
+    function closeCartDrawer(animate = true) {
+        window.clearTimeout(cartCloseTimerRef.current);
+        if (!animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            setCartOpen(false);
+            setCartClosing(false);
+            return;
+        }
+        setCartClosing(true);
+        cartCloseTimerRef.current = window.setTimeout(() => {
+            setCartOpen(false);
+            setCartClosing(false);
+        }, 260);
+    }
+
+    function openCartDrawer() {
+        window.clearTimeout(cartCloseTimerRef.current);
+        setCartClosing(false);
+        setAddedItem(null);
+        setCartOpen(true);
     }
 
     // Apply coupon
@@ -394,6 +492,7 @@ function MenuPage() {
             return;
         }
         setCartError("");
+        setShowCheckout(true);
 
         setScheduleLoading(true);
         setScheduleError("");
@@ -414,10 +513,8 @@ function MenuPage() {
                 formattedSchedules[0]?.pickupDate || "";
 
             setSelectedPickupDate(firstAvailableDate);
-            setShowCheckout(true);
         } catch (error) {
             setScheduleError(error.message);
-            setShowCheckout(true);
         } finally {
             setScheduleLoading(false);
         }
@@ -616,57 +713,69 @@ function MenuPage() {
     }
 
     return (
-        <main className="moon-page">
+        <main className={`moon-page${showCheckout ? " is-checkout-page" : orderConfirmation ? " is-confirmation-page" : ""}`} id={showCheckout || orderConfirmation ? "top" : undefined}>
 
             {/* HEADER */}
             <header className="site-header">
                 <a className="brand-lockup" href="#top" aria-label="Moon Kofi home">
-                    <span><strong>moon kofi<span className="brand-period">.</span></strong><small>Good coffee, good moments.</small></span>
+                    <img className="brand-logo-image" src="/Logo.png" alt="Moon Kofi" /><span><small>Good coffee, good moments.</small></span>
                 </a>
-                <nav className="customer-nav" aria-label="Main navigation">
+                {!showCheckout && !orderConfirmation && <nav className="customer-nav" aria-label="Main navigation">
                     <a href="#menu">Menu</a><a href="#story">Our promise</a>
-                </nav>
-                <a href="#cart" className="cart-link" aria-label={`Cart with ${cartQuantityCount} item${cartQuantityCount === 1 ? "" : "s"}`}><span aria-hidden="true">Bag</span><strong>{cartQuantityCount}</strong></a>
+                </nav>}
+                {!orderConfirmation && <button type="button" ref={cartTriggerRef} className="cart-link" aria-label={`Open cart with ${cartQuantityCount} item${cartQuantityCount === 1 ? "" : "s"}`} aria-haspopup="dialog" aria-expanded={cartOpen} onClick={openCartDrawer}><Icon name="cart" size={20} /><span aria-hidden="true">Bag</span><strong key={cartQuantityCount} className="cart-count">{cartQuantityCount}</strong></button>}
             </header>
+
+            {!showCheckout && !orderConfirmation && <>
+            {addedItem && <aside ref={toastRef} className="cart-toast" aria-live="polite" onMouseEnter={() => setToastPaused(true)} onMouseLeave={() => setToastPaused(false)} onFocus={() => setToastPaused(true)} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setToastPaused(false); }}>
+                <div className="cart-toast-heading"><span><Icon name="check" size={16} /> Added to cart</span><button type="button" aria-label="Close notification" onClick={() => setAddedItem(null)}><Icon name="close" size={17} /></button></div>
+                <div className="cart-toast-product">
+                    {addedItem.imageUrl ? <img src={addedItem.imageUrl} alt="" /> : <span className="cart-toast-image-placeholder"><Icon name="cup" size={20} /></span>}
+                    <div><strong>{addedItem.itemName}</strong><small>{displaySizeName(addedItem.size)}{addedItem.temperature ? ` · ${addedItem.temperature}` : ""}</small><small>{addedItem.sugar} sugar{addedItem.addons.length ? ` · ${addedItem.addons.map(addon => addon.addonName).join(", ")}` : ""}</small><small>Qty {addedItem.quantity} · ₱{Number(addedItem.total).toFixed(2)}</small></div>
+                </div>
+                <div className="cart-toast-actions"><button type="button" className="primary-button" onClick={openCartDrawer}>View Cart</button><button type="button" className="secondary-button" onClick={() => setAddedItem(null)}>Continue Shopping</button></div>
+            </aside>}
 
             {/* MENU HEADING */}
             <section className="menu-heading customer-hero" id="top">
-                <div className="customer-hero-copy"><p className="eyebrow">MADE FOR YOUR MOMENTS</p><h2>A little moonlight<br />in every cup.</h2><p>Find your favorite, make it yours, and we’ll have it ready for pickup.</p><a href="#menu" className="hero-cta">Explore the menu <span aria-hidden="true">↓</span></a></div>
-                <div className="customer-hero-art" aria-hidden="true"><span className="hero-orbit orbit-one" /><span className="hero-orbit orbit-two" /><div className="hero-cup"><span>☾</span></div><small>YOUR DAILY LITTLE JOY</small></div>
+                <div className="customer-hero-copy"><p className="eyebrow">MADE FOR YOUR MOMENTS</p><h2>A little moonlight<br />in every cup.</h2><p>Find your favorite, make it yours, and we’ll have it ready for pickup.</p><a href="#menu" className="hero-cta">Explore the menu <Icon name="arrowDown" size={18} /></a></div>
+                <div className="customer-hero-art" aria-hidden="true"><img className="hero-logo-image" src="/Logo.png" alt="" /><small>YOUR DAILY LITTLE JOY</small></div>
             </section>
 
             {/* CATEGORY FILTERS */}
-            <section className="menu-intro" id="menu"><div><span className="eyebrow">BREWED FOR YOU</span><h2>Find your favorite.</h2></div><p>Choose a drink, then make it just right.</p></section>
-            <nav className="category-tabs" aria-label="Menu categories">
-                {categories.map(category => (
-                    <button
-                        key={category}
-                        className={
-                            activeCategory === category ? "active" : ""
-                        }
-                        onClick={() => setActiveCategory(category)}
-                        aria-pressed={activeCategory === category}
-                    >
-                        {category}
-                    </button>
-                ))}
-            </nav>
+            <section className="menu-intro" id="menu"><div><span className="eyebrow">BREWED FOR YOU</span><h2>Find your favorite.</h2><p>Choose a drink, then make it just right.</p></div></section>
+            <div className="menu-toolbar">
+                <nav className="category-tabs" aria-label="Menu categories">
+                    {categories.map(category => (
+                        <button
+                            key={category}
+                            className={
+                                activeCategory === category ? "active" : ""
+                            }
+                            onClick={() => setActiveCategory(category)}
+                            aria-pressed={activeCategory === category}
+                        >
+                            {category}
+                        </button>
+                    ))}
+                </nav>
+                <div className="menu-search">
+                    <svg className="menu-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></svg>
+                    <input id="menu-product-search" type="search" value={productSearch} onChange={event => setProductSearch(event.target.value)} placeholder="Search by product name" autoComplete="off" aria-label="Search products by name" />
+                    {productSearch && <button className="menu-search-clear" type="button" aria-label="Clear product search" onClick={() => setProductSearch("")}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg></button>}
+                </div>
+            </div>
 
             {/* MENU PRODUCTS */}
             <section className="menu-grid">
-                {filteredMenu.length === 0 ? <div className="customer-empty-state"><span>☾</span><h3>No drinks in this category yet</h3><p>Choose another category to keep browsing.</p></div> : filteredMenu.map(item => (
+                {filteredMenu.length === 0 ? <div className="customer-empty-state"><Icon name="moon" size={34} /><h3>{productSearch.trim() ? "No matching drinks found" : "No drinks in this category yet"}</h3><p>{productSearch.trim() ? "Try another product name or category." : "Choose another category to keep browsing."}</p></div> : filteredMenu.map(item => (
                     <article className="menu-card" key={item.itemId}>
-                        {item.imageUrl ? <><img className="menu-product-image" src={item.imageUrl} alt={`${item.itemName} drink`} loading="lazy" decoding="async" width="640" height="400" onError={event => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling?.removeAttribute("hidden"); }} /><div className="menu-image-placeholder" hidden aria-hidden="true"><span>☾</span><small>moon kofi</small></div></> : <div className="menu-image-placeholder" aria-hidden="true"><span>☾</span><small>moon kofi</small></div>}
+                        <div className="menu-card-media">
+                            {item.imageUrl ? <><img className="menu-product-image" src={item.imageUrl} alt={`${item.itemName} drink`} loading="lazy" decoding="async" width="640" height="400" onError={event => { event.currentTarget.hidden = true; event.currentTarget.nextElementSibling?.removeAttribute("hidden"); }} /><div className="menu-image-placeholder" hidden aria-hidden="true"><Icon name="cup" size={34} /><small>moon kofi</small></div></> : <div className="menu-image-placeholder" aria-hidden="true"><Icon name="cup" size={34} /><small>moon kofi</small></div>}
+                            {item.badge && <span className={`product-badge ${item.badge === "best_seller" ? "product-badge-best-seller" : "product-badge-must-try"}`}>{item.badge === "best_seller" ? "Best Seller" : "Must Try"}</span>}
+                        </div>
                         <div className="product-top">
                             <span>{item.categoryName}</span>
-
-                            {item.badge && (
-                                <span className="product-badge">
-                                    {item.badge === "best_seller"
-                                        ? "Best Seller"
-                                        : "Must Try"}
-                                </span>
-                            )}
                         </div>
 
                         <h3>{item.itemName}</h3>
@@ -674,9 +783,12 @@ function MenuPage() {
 
                         <div className="product-prices">
                             {item.sizes.map(option => (
-                                <span key={option.name}>
-                                    {option.name}: ₱
-                                    {Number(option.price).toFixed(2)}
+                                <span className="product-size-tile" key={option.name}>
+                                    <span className="product-size-label">
+                                        <span className="product-size-name">{option.name}</span>
+                                        <small>{cupVolumes[option.name] || ""}</small>
+                                    </span>
+                                    <strong>₱{Number(option.price).toFixed(2)}</strong>
                                 </span>
                             ))}
                         </div>
@@ -690,10 +802,11 @@ function MenuPage() {
                             </button>
                         ) : (
                             <button
-                                className="primary-button"
+                                className="primary-button product-add-button"
+                                aria-label={`Customize ${item.itemName}`}
                                 onClick={() => openCustomization(item)}
                             >
-                                Customize
+                                <Icon name="plus" size={22} />
                             </button>
                         )}
                     </article>
@@ -726,13 +839,14 @@ function MenuPage() {
 
                             <button
                                 className="close-button"
+                                aria-label="Close customization"
                                 onClick={closeCustomization}
                             >
-                                ×
+                                <Icon name="close" size={20} />
                             </button>
                         </div>
 
-                        <div className="form-section">
+                        <div className="form-section temperature-section">
                             <label>Temperature <span className="required-hint">Required</span></label>
 
                             <div className="choice-group">
@@ -751,17 +865,15 @@ function MenuPage() {
                                                 changeTemperature(option)
                                             }
                                         >
-                                            {option === "hot"
-                                                ? "☕ Hot"
-                                                : "🧊 Iced"}
+                                            {option === "hot" ? "Hot" : "Iced"}
                                         </button>
                                     )
                                 )}
                             </div>
                         </div>
 
-                        <div className="form-section">
-                            <label>Size <span className="required-hint">Required</span></label>
+                        <div className="form-section size-section">
+                            <label>Cup Size <span className="required-hint">Required</span></label>
 
                             <div className="choice-group">
                                 {availableSizes.map(option => (
@@ -778,7 +890,7 @@ function MenuPage() {
                                             setSize(option.name)
                                         }
                                     >
-                                        {option.name}
+                                        {displaySizeName(option.name)}
                                         <small>
                                             ₱{Number(option.price).toFixed(2)}
                                         </small>
@@ -787,25 +899,29 @@ function MenuPage() {
                             </div>
                         </div>
 
-                        <div className="form-section">
+                        <div className="form-section sugar-level-section">
                             <label htmlFor="drink-sugar">Sugar Level <span className="required-hint">Required</span></label>
 
-                            <select
-                                id="drink-sugar"
-                                value={sugar}
-                                onChange={event =>
-                                    setSugar(event.target.value)
-                                }
-                            >
-                                {sugarOptions.map(option => (
-                                    <option
-                                        key={option.sugarId}
-                                        value={option.optionName}
-                                    >
-                                        {option.optionName}
-                                    </option>
-                                ))}
-                            </select>
+                            <div className="sugar-select-wrap">
+                                <select
+                                    id="drink-sugar"
+                                    className="sugar-select"
+                                    value={sugar}
+                                    onChange={event =>
+                                        setSugar(event.target.value)
+                                    }
+                                >
+                                    {sugarOptions.map(option => (
+                                        <option
+                                            key={option.sugarId}
+                                            value={option.optionName}
+                                        >
+                                            {option.optionName}
+                                        </option>
+                                    ))}
+                                </select>
+                                <span className="sugar-select-chevron" aria-hidden="true"><Icon name="chevronDown" size={18} /></span>
+                            </div>
                         </div>
 
                         <div className="form-section">
@@ -897,90 +1013,32 @@ function MenuPage() {
                     </section>
                 </div>
             )}
+            </>}
 
-            {/* CART */}
-            <section className="cart-section" id="cart">
-                <div className="cart-heading">
-                    <h2>Your Cart</h2>
-                    <span>{cartQuantityCount} item{cartQuantityCount === 1 ? "" : "s"}</span>
-                </div>
-
-                {cartError && <p className="customer-inline-error" role="alert">{cartError}</p>}
-                {cart.length === 0 ? (
-                    <p className="empty-cart">
-                        Your cart is empty. Choose a drink to get started!
-                    </p>
-                ) : (
-                    <>
-                        {cart.map(item => (
-                            <article
-                                className={`cart-item${item.unavailable ? " cart-item-unavailable" : ""}`}
-                                key={item.cartItemId}
-                            >
-                                <div>
-                                    <h3>
-                                        {item.quantity} × {item.itemName}
-                                    </h3>
-
-                                    <p>
-                                        {item.temperature} · {item.size} ·{" "}
-                                        {item.sugar} sugar
-                                    </p>
-
-                                    {item.addons.map(addon => (
-                                        <small key={addon.addonId}>
-                                            + {addon.addonName}
-                                        </small>
-                                    ))}
-
-                                    {item.notes && (
-                                        <p>Note: {item.notes}</p>
-                                    )}
-                                    {item.unavailable && <p className="customer-inline-error" role="alert">{item.unavailableReason}</p>}
+            {cartOpen && <div className={`cart-drawer-backdrop${cartClosing ? " is-closing" : ""}`} onMouseDown={event => { if (event.target === event.currentTarget) closeCartDrawer(); }}>
+                <section ref={cartDrawerRef} className={`cart-drawer${cartClosing ? " is-closing" : ""}`} id="cart" role="dialog" aria-modal="true" aria-labelledby="cart-drawer-title">
+                    <header className="cart-drawer-header"><div><p className="eyebrow">MOON KOFI</p><h2 id="cart-drawer-title">Shopping Cart</h2><span>{cartQuantityCount} item{cartQuantityCount === 1 ? "" : "s"}</span></div><button type="button" aria-label="Close shopping cart" onClick={() => closeCartDrawer()}><Icon name="close" /></button></header>
+                    {cartError && <p className="customer-inline-error" role="alert">{cartError}</p>}
+                    {cart.length === 0 ? <div className="cart-drawer-empty"><span><Icon name="bag" size={28} /></span><h3>Your cart is empty</h3><p>Looks like you haven't added anything to your order yet.</p><button type="button" className="primary-button" onClick={() => { closeCartDrawer(); document.getElementById("menu")?.scrollIntoView({ behavior: "smooth" }); }}>Browse Menu</button></div> : <>
+                        <div className="cart-drawer-items">{cart.map(item => {
+                            const product = menu.find(entry => Number(entry.itemId) === Number(item.itemId));
+                            return <article className={`cart-drawer-item${item.unavailable ? " cart-item-unavailable" : ""}`} key={item.cartItemId}>
+                                {product?.imageUrl ? <img className="cart-drawer-image" src={product.imageUrl} alt="" /> : <span className="cart-drawer-image cart-toast-image-placeholder"><Icon name="cup" size={22} /></span>}
+                                <div className="cart-drawer-item-info"><h3>{item.itemName}</h3><p>{displaySizeName(item.size)}{item.temperature ? ` · ${item.temperature}` : ""}</p>{item.sugar && <small>{item.sugar} sugar</small>}{item.addons.map(addon => <small key={addon.addonId}>+ {addon.addonName}</small>)}{item.notes && <small>Note: {item.notes}</small>}{item.unavailable && <small className="customer-inline-error">{item.unavailableReason}</small>}<strong>₱{Number(item.total || 0).toFixed(2)}</strong>
+                                    <div className="cart-drawer-controls">{!item.unavailable && <><div className="cart-quantity-control" aria-label={`Quantity for ${item.itemName}`}><button type="button" aria-label={`Decrease ${item.itemName} quantity`} disabled={item.quantity <= 1} onClick={() => updateCartQuantity(item.cartItemId, item.quantity - 1)}>−</button><span>{item.quantity}</span><button type="button" aria-label={`Increase ${item.itemName} quantity`} disabled={item.quantity >= 20} onClick={() => updateCartQuantity(item.cartItemId, item.quantity + 1)}>+</button></div><button type="button" className="cart-edit-button" onClick={() => { skipCartFocusReturnRef.current = true; closeCartDrawer(false); editCartItem(item, cartTriggerRef.current); }}>Edit</button></>}<button type="button" className="remove-button" onClick={() => removeFromCart(item.cartItemId)}>Remove</button></div>
                                 </div>
-
-                                <div className="cart-item-actions">
-                                    <strong>₱{Number(item.total || 0).toFixed(2)}</strong>
-                                    {!item.unavailable && <div className="cart-quantity-control" aria-label={`Quantity for ${item.itemName}`}>
-                                        <button type="button" aria-label={`Decrease ${item.itemName} quantity`} disabled={item.quantity <= 1} onClick={() => updateCartQuantity(item.cartItemId, item.quantity - 1)}>−</button>
-                                        <span>{item.quantity}</span>
-                                        <button type="button" aria-label={`Increase ${item.itemName} quantity`} disabled={item.quantity >= 20} onClick={() => updateCartQuantity(item.cartItemId, item.quantity + 1)}>+</button>
-                                    </div>}
-                                    {!item.unavailable && <button type="button" className="cart-edit-button" onClick={() => editCartItem(item)}>Edit</button>}
-
-                                    <button
-                                        type="button"
-                                        className="remove-button"
-                                        onClick={() =>
-                                            removeFromCart(item.cartItemId)
-                                        }
-                                    >
-                                        Remove
-                                    </button>
-                                </div>
-                            </article>
-                        ))}
-
-                        <div className="cart-total">
-                            <span>Subtotal</span>
-                            <strong>₱{cartTotal.toFixed(2)}</strong>
-                        </div>
-
-                        <button
-                            type="button"
-                            className="primary-button full-button"
-                            onClick={openCheckout}
-                            disabled={scheduleLoading || cart.some(item => item.unavailable)}
-                        >
-                            {scheduleLoading
-                                ? "Loading Pickup Schedules..."
-                                : "Continue to Checkout"}
-                        </button>
-
-                        {scheduleError && <p className="customer-inline-error" role="alert">{scheduleError}</p>}
-                    </>
-                )}
-            </section>
+                            </article>;
+                        })}</div>
+                        <footer className="cart-drawer-footer">
+                            <div className="cart-total"><span>Subtotal</span><strong>₱{cartTotal.toFixed(2)}</strong></div>
+                            {appliedCoupon && <div className="cart-total"><span>Discount</span><strong>−₱{Number(appliedCoupon.discountAmount || 0).toFixed(2)}</strong></div>}
+                            <div className="cart-total cart-drawer-total"><span>Total</span><strong>₱{estimatedTotal.toFixed(2)}</strong></div>
+                            {scheduleError && <p className="customer-inline-error" role="alert">{scheduleError}</p>}
+                            <button type="button" className="primary-button full-button" onClick={() => { closeCartDrawer(); openCheckout(); }} disabled={scheduleLoading || cart.some(item => item.unavailable)}>{scheduleLoading ? "Loading Pickup Schedules..." : "Proceed to Checkout"}</button>
+                        </footer>
+                    </>}
+                </section>
+            </div>}
 
             {/* CHECKOUT */}
             {showCheckout && (
@@ -1000,7 +1058,7 @@ function MenuPage() {
                         <button
                             type="button"
                             className="remove-button"
-                            onClick={() => setShowCheckout(false)}
+                            onClick={() => { setShowCheckout(false); openCartDrawer(); }}
                         >
                             Back to Cart
                         </button>
@@ -1013,11 +1071,11 @@ function MenuPage() {
                     ) : scheduleError ? (
                         <p className="error">{scheduleError}</p>
                     ) : availableSchedules.length === 0 ? (
-                        <div className="customer-empty-state"><span aria-hidden="true">◷</span><h3>No pickup times are available right now</h3><p>Please try again later or contact Moon Kofi on Messenger.</p></div>
+                        <div className="customer-empty-state"><Icon name="clock" size={32} /><h3>No pickup times are available right now</h3><p>Please try again later or contact Moon Kofi on Messenger.</p></div>
                     ) : (
                         <>
                             {/* PICKUP DATE */}
-                            <div className="form-section">
+                            <div className="form-section checkout-date-section">
                                 <label>Available pickup dates <span className="required-hint">Choose one</span></label>
 
                                 <div className="choice-group">
@@ -1044,7 +1102,7 @@ function MenuPage() {
                             </div>
 
                             {/* PICKUP TIMES */}
-                            <div className="form-section">
+                            <div className="form-section checkout-time-section">
                                 <label>Available pickup times <span className="required-hint">Choose one</span></label>
                                 {dateRefreshing && <p className="customer-loading-inline" role="status">Refreshing times for {formatPickupDate(selectedPickupDate)}…</p>}
 
@@ -1120,7 +1178,7 @@ function MenuPage() {
                             </div>
 
                             {/* CUSTOMER INFORMATION */}
-                            <div className="form-section">
+                            <div className="form-section checkout-customer-section">
                                 <h3>Customer Information</h3>
                                 <p>
                                     Please provide your contact details
@@ -1260,7 +1318,7 @@ function MenuPage() {
                             </div>
 
                             {/* CHECKOUT ORDER SUMMARY */}
-                            <div className="checkout-item-summary"><h3>Order review</h3>{cart.map(item => <div className="checkout-item-row" key={item.cartItemId}><span>{item.quantity} × {item.itemName}<small>{item.temperature} · {item.size} · {item.sugar}{item.addons.length ? ` · +${item.addons.map(addon => addon.addonName).join(", ")}` : ""}</small></span><strong>₱{Number(item.total).toFixed(2)}</strong></div>)}</div>
+                            <div className="checkout-item-summary checkout-order-review"><h3>Order review</h3>{cart.map(item => <div className="checkout-item-row" key={item.cartItemId}><span>{item.quantity} × {item.itemName}<small>{item.temperature} · {displaySizeName(item.size)} · {item.sugar}{item.addons.length ? ` · +${item.addons.map(addon => addon.addonName).join(", ")}` : ""}</small></span><strong>₱{Number(item.total).toFixed(2)}</strong></div>)}</div>
                             {selectedPickupSlot && (
                                 <div className="cart-total">
                                     <span>Selected Pickup</span>
@@ -1290,7 +1348,7 @@ function MenuPage() {
                                 </div>
                             )}
 
-                            <div className="cart-total">
+                            <div className="cart-total checkout-grand-total">
                                 <span>
                                     {appliedCoupon
                                         ? "Estimated Total"
@@ -1303,7 +1361,7 @@ function MenuPage() {
 
                             <button
                                 type="button"
-                                className="primary-button full-button"
+                                className="primary-button full-button checkout-place-order"
                                 disabled={
                                     !selectedPickupSlot ||
                                     orderSubmitting || cart.some(item => item.unavailable) || (submissionUncertain && !retryVerified)
@@ -1357,7 +1415,7 @@ function MenuPage() {
                                     </h3>
 
                                     <p>
-                                        {item.temperature} · {item.size} ·{" "}
+                                        {item.temperature} · {displaySizeName(item.size)} ·{" "}
                                         {item.sugar} sugar
                                     </p>
 
@@ -1495,7 +1553,21 @@ function MenuPage() {
                     <button type="button" className="secondary-button new-order-button" onClick={() => { setOrderConfirmation(null); setCustomerName(""); setContactNumber(""); setCustomerNotes(""); setShowCheckout(false); setOrderError(""); }}>Start a new order</button>
                 </section>
             )}
-            <footer className="site-footer" id="story"><h2>moon kofi</h2><p>Good coffee, good moments.</p><p>Made for your moments, one cup at a time.</p><a href="mailto:moon.kofi26@gmail.com">moon.kofi26@gmail.com</a></footer>
+            {!showCheckout && !orderConfirmation && <footer className="site-footer" id="story">
+                <p className="eyebrow">OUR PROMISE</p>
+                <h2>Your coffee to the moon and back.</h2>
+                <div className="site-footer-copy">
+                    <p>Your coffee should fit your moment. Choose a drink, make it your own with temperature, size, sweetness, and extras, then select an available pickup time.</p>
+                    <p>We want every Moon Kofi order to feel personal—from the first choice to the moment you take that first sip.</p>
+                </div>
+                <nav className="site-socials" aria-label="Moon Kofi social media">
+                    <a href="https://www.facebook.com/profile.php?id=61561477386960" target="_blank" rel="noopener noreferrer">Facebook <span>Moon Kofi</span></a>
+                    <a href="https://www.instagram.com/moon.kofii/" target="_blank" rel="noopener noreferrer">Instagram <span>@moon.kofii</span></a>
+                    <a href="https://www.tiktok.com/@moon.kofi" target="_blank" rel="noopener noreferrer">TikTok <span>@moon.kofi</span></a>
+                </nav>
+                <p className="site-established">Est. 2024</p>
+                <a href="mailto:moon.kofi26@gmail.com">moon.kofi26@gmail.com</a>
+            </footer>}
         </main>
     );
 }

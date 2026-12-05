@@ -29,7 +29,7 @@ app.use("/api/coupons/validate", createRateLimiter({ windowMs: 60_000, max: 30, 
 app.use("/api/orders", createRateLimiter({ windowMs: 60_000, max: 10, message: "Too many order attempts. Please wait and try again." }));
 app.use("/api/schedules/available", createRateLimiter({ windowMs: 60_000, max: 30, message: "Too many schedule checks. Please wait and try again." }));
 app.use("/api/menu", createRateLimiter({ windowMs: 60_000, max: 120, message: "Too many menu requests. Please wait and try again." }));
-app.use("/api/admin/menu/images", createRateLimiter({ windowMs: 60 * 60_000, max: 10, message: "Too many image uploads. Please wait before uploading again." }));
+app.use("/api/admin/menu/images", createRateLimiter({ windowMs: 60 * 60_000, max: 30, message: "Too many image uploads. Please wait before uploading again." }));
 
 app.use("/api/admin/menu/images", express.json({ limit: "8mb" }));
 app.use(express.json({ limit: "32kb", strict: true }));
