@@ -23,7 +23,7 @@ This repository has a Vite frontend and an Express/MySQL backend. Deploy them as
 - Set `FRONTEND_ORIGIN` to `https://moon-kofi-online-ordering-system-qq.vercel.app` (no path or trailing slash). The backend also defaults to this exact origin on Vercel if the variable is not set.
 - Set `CRON_SECRET` to a long random secret. Vercel Cron sends it as a Bearer token to the scheduled order-expiration endpoint.
 
-`backend/vercel.json` schedules order expiration once per minute. The scheduled function checks due orders in TiDB and uses the existing transaction logic. Vercel Cron schedules use UTC; the expiration query itself compares deadlines using the app's Manila timezone logic.
+`backend/vercel.json` schedules order expiration once per day at 00:00 UTC (08:00 Asia/Manila), which fits Vercel Hobby's daily Cron limit. The scheduled function checks due orders in TiDB and uses the existing transaction logic. Vercel Cron schedules use UTC; the expiration query itself compares deadlines using the app's Manila timezone logic. Because unpaid orders have a 30-minute payment deadline, this daily schedule can leave expired orders active and their slots or coupons reserved for up to nearly 24 hours. Use a plan with more frequent Cron runs or a separate scheduler if orders need timely expiration.
 
 ## 3. Backend environment variables
 
