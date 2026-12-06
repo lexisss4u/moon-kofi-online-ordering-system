@@ -1,8 +1,8 @@
 const crypto = require("node:crypto");
 const { promisify } = require("node:util");
+const db = require("../config/db");
 
 const scrypt = promisify(crypto.scrypt);
-const sessions = new Map();
 const failedLogins = new Map();
 const SCRYPT_OPTIONS = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const SESSION_TTL_SECONDS = 7200;
@@ -46,34 +46,32 @@ async function authenticate(username, password) {
     return { configured: true, valid: passwordMatches && usernameMatches };
 }
 
-function createSession(username) {
+async function createSession(username) {
     const token = crypto.randomBytes(32).toString("base64url");
     const ttl = Number(process.env.ADMIN_SESSION_TTL_SECONDS || SESSION_TTL_SECONDS);
     const expiresAt = Date.now() + (Number.isInteger(ttl) && ttl > 0 && ttl <= 86400 ? ttl : SESSION_TTL_SECONDS) * 1000;
-    sessions.set(crypto.createHash("sha256").update(token).digest("hex"), { username, expiresAt });
-    pruneSessions();
-    while (sessions.size > 2000) sessions.delete(sessions.keys().next().value);
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    await db.query("DELETE FROM admin_sessions WHERE expires_at <= ?", [Date.now()]);
+    await db.query("INSERT INTO admin_sessions (session_hash, username, expires_at) VALUES (?, ?, ?)", [tokenHash, username, expiresAt]);
     return { token, expiresAt };
 }
 
-function pruneSessions() {
-    const now = Date.now();
-    for (const [key, session] of sessions) if (session.expiresAt <= now) sessions.delete(key);
-}
-
-function findSession(token) {
+async function findSession(token) {
     if (!token) return null;
     const key = crypto.createHash("sha256").update(token).digest("hex");
-    const session = sessions.get(key);
-    if (!session || session.expiresAt <= Date.now()) {
-        sessions.delete(key);
+    const [rows] = await db.query("SELECT username, expires_at FROM admin_sessions WHERE session_hash = ? LIMIT 1", [key]);
+    const session = rows[0];
+    if (!session) return null;
+    const expiresAt = Number(session.expires_at);
+    if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
+        await db.query("DELETE FROM admin_sessions WHERE session_hash = ?", [key]);
         return null;
     }
-    return { username: session.username, expiresAt: session.expiresAt };
+    return { username: session.username, expiresAt };
 }
 
-function revokeSession(token) {
-    if (token) sessions.delete(crypto.createHash("sha256").update(token).digest("hex"));
+async function revokeSession(token) {
+    if (token) await db.query("DELETE FROM admin_sessions WHERE session_hash = ?", [crypto.createHash("sha256").update(token).digest("hex")]);
 }
 
 function getSessionTtlSeconds() {

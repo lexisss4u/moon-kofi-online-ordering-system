@@ -40,9 +40,9 @@ async function login(req, res) {
         }
 
         authModel.clearFailedLogins(ip, normalizedUsername);
-        authModel.revokeSession(getSessionToken(req));
+        await authModel.revokeSession(getSessionToken(req));
         const ttl = authModel.getSessionTtlSeconds();
-        const session = authModel.createSession(normalizedUsername);
+        const session = await authModel.createSession(normalizedUsername);
         res.setHeader("Set-Cookie", cookieOptions(ttl, session.token));
         return res.json({ success: true, data: { admin: { username: normalizedUsername, role: "owner" } } });
     } catch (error) {
@@ -56,8 +56,8 @@ function currentAdmin(req, res) {
     return res.json({ success: true, data: { admin: req.admin, expiresAt: new Date(req.adminSessionExpiresAt).toISOString() } });
 }
 
-function logout(req, res) {
-    authModel.revokeSession(getSessionToken(req));
+async function logout(req, res) {
+    await authModel.revokeSession(getSessionToken(req));
     res.setHeader("Set-Cookie", cookieOptions(0));
     res.setHeader("Cache-Control", "no-store");
     return res.json({ success: true, message: "You have been signed out." });

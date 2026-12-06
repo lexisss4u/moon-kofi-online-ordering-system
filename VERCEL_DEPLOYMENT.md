@@ -20,10 +20,12 @@ This repository has a Vite frontend and an Express/MySQL backend. Deploy them as
 - Build Command: leave blank
 - Output Directory: leave blank
 - Add the backend environment variables listed below in Vercel Project Settings → Environment Variables.
-- Set `FRONTEND_ORIGIN` to `https://moon-kofi-online-ordering-system-qq.vercel.app` (no path or trailing slash). The backend also defaults to this exact origin on Vercel if the variable is not set.
+- Set `FRONTEND_ORIGIN` to the exact deployed frontend origin shown in the browser address bar (scheme and host only, no path or trailing slash). Do not rely on the code default; preview and production domains differ.
 - Set `CRON_SECRET` to a long random secret. Vercel Cron sends it as a Bearer token to the scheduled order-expiration endpoint.
 
 `backend/vercel.json` schedules order expiration once per day at 00:00 UTC (08:00 Asia/Manila), which fits Vercel Hobby's daily Cron limit. The scheduled function checks due orders in TiDB and uses the existing transaction logic. Vercel Cron schedules use UTC; the expiration query itself compares deadlines using the app's Manila timezone logic. Because unpaid orders have a 30-minute payment deadline, this daily schedule can leave expired orders active and their slots or coupons reserved for up to nearly 24 hours. Use a plan with more frequent Cron runs or a separate scheduler if orders need timely expiration.
+
+Before deploying the backend, apply `backend/database/migrations/20261206_admin_sessions.up.sql` to the same TiDB database configured for this project. It is required for durable admin sessions across Vercel function instances. The migration is manual; do not run it until the target database and migration state have been verified.
 
 ## 3. Backend environment variables
 
@@ -39,8 +41,8 @@ Set these only on the backend Vercel project. Use production credentials only af
 - `ADMIN_USERNAME`
 - `ADMIN_PASSWORD_HASH`
 - `ADMIN_SESSION_TTL_SECONDS=7200`
-- `ADMIN_COOKIE_SAME_SITE=Strict`
-- `FRONTEND_ORIGIN=https://moon-kofi-online-ordering-system-qq.vercel.app`
+- `ADMIN_COOKIE_SAME_SITE=None` (required when the frontend and API use different sites; production cookies also require HTTPS)
+- `FRONTEND_ORIGIN=<exact deployed frontend origin>`
 - `CRON_SECRET`
 - `ORDER_PAYMENT_DEADLINE_MINUTES=30`
 - `ORDER_EXPIRATION_BATCH_SIZE=100`
@@ -60,4 +62,4 @@ Do not add database, admin, Cloudinary, or cron secrets to the frontend project 
 
 ## Known deployment limitation
 
-The current admin sessions, failed-login counters, and request rate limits use process-local memory. Vercel can run multiple function instances, so sessions and counters are not guaranteed to be shared across requests or survive a cold start. A durable shared store should be added before relying on admin session continuity or these limits in production. The current repository also records pending migrations and staging QA; verify those against a separate staging database before applying any migration to production.
+Failed-login counters and request rate limits still use process-local memory, so they are not shared across Vercel instances. Admin sessions use TiDB after the migration above. The current repository also records pending migrations and staging QA; verify those against a separate staging database before applying any migration to production.

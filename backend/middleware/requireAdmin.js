@@ -9,9 +9,14 @@ function getSessionToken(req) {
     return entry ? entry.slice(COOKIE_NAME.length + 1) : null;
 }
 
-function requireAdmin(req, res, next) {
+async function requireAdmin(req, res, next) {
     const token = getSessionToken(req);
-    const session = findSession(token);
+    let session;
+    try {
+        session = await findSession(token);
+    } catch (error) {
+        return next(error);
+    }
     if (!session) {
         return res.status(401).json({ success: false, message: "Your admin session is missing or expired. Please sign in again." });
     }

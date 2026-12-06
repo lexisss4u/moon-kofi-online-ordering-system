@@ -17,6 +17,7 @@ After confirming the base ordering schema and the actual applied state, use this
 2. `20261130_coupon_discount_cap.up.sql` — required by coupon models that select and write `coupons.max_discount`.
 3. `20261130_coupon_redemption_order_unique.up.sql` — enforces the existing one-coupon-per-order model. Recheck duplicate order IDs in `coupon_redemptions` immediately before applying.
 4. `20261130_add_order_expiration_index.up.sql` — optional performance index; apply only after checking that the index does not already exist and reviewing TiDB's index build impact.
+5. `20261206_admin_sessions.up.sql` — required for Vercel admin authentication; stores only hashed session tokens and their expiry so serverless instances share login state.
 
 The expiration index is independent of the first two migrations. The order above makes the application-feature dependencies explicit; it is not a claim about any database's migration state.
 
