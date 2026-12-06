@@ -607,7 +607,7 @@ function MenuPage() {
                     sugar: item.sugar,
                     quantity: item.quantity,
                     notes: item.notes,
-                    addons: item.addons.map(addon => addon.addonId)
+                    addons: item.addons.map(addon => ({ addonId: addon.addonId }))
                 }))
             };
 
