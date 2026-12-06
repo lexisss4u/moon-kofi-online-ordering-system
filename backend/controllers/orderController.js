@@ -94,7 +94,11 @@ async function createOrder(req, res) {
                 !new Set(["hot", "iced"]).has(item.temperature) ||
                 typeof item.sugar !== "string" || item.sugar.length > 100 ||
                 (item.notes != null && typeof item.notes !== "string") ||
-                (item.addons != null && (!Array.isArray(item.addons) || item.addons.length > 50 || item.addons.some(addon => !addon || typeof addon !== "object" || !Number.isSafeInteger(Number(addon.addonId)) || Number(addon.addonId) < 1)))) {
+                (item.addons != null && (!Array.isArray(item.addons) || item.addons.length > 50 || item.addons.some(addon => {
+                    const addonId = typeof addon === "number" ? addon :
+                        addon && typeof addon === "object" && !Array.isArray(addon) ? addon.addonId : NaN;
+                    return !Number.isSafeInteger(Number(addonId)) || Number(addonId) < 1;
+                })))) {
                 return res.status(400).json({ success: false, message: "One or more order items are invalid." });
             }
         }

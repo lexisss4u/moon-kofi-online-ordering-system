@@ -178,7 +178,7 @@ async function createOrder(orderData) {
             let addonTotal = 0;
 
             const addonIds = (item.addons || []).map(addon =>
-                Number(addon.addonId)
+                Number(typeof addon === "number" ? addon : addon.addonId)
             );
 
             if (
